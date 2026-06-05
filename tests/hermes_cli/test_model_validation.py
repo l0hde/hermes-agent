@@ -720,21 +720,20 @@ class TestValidateCodexAutoCorrection:
     """Auto-correction for typos on openai-codex provider."""
 
     def test_missing_dash_auto_corrects(self):
-        """gpt5.3-codex (missing dash) auto-corrects to gpt-5.3-codex."""
-        codex_models = ["gpt-5.4-mini", "gpt-5.4", "gpt-5.3-codex",
-                        "gpt-5.2-codex", "gpt-5.1-codex-max"]
+        """gpt5.4-mini (missing dash) auto-corrects to gpt-5.4-mini."""
+        codex_models = ["gpt-5.5", "gpt-5.4-mini", "gpt-5.4"]
         with patch("hermes_cli.models.provider_model_ids", return_value=codex_models):
-            result = validate_requested_model("gpt5.3-codex", "openai-codex")
+            result = validate_requested_model("gpt5.4-mini", "openai-codex")
         assert result["accepted"] is True
         assert result["recognized"] is True
-        assert result["corrected_model"] == "gpt-5.3-codex"
+        assert result["corrected_model"] == "gpt-5.4-mini"
         assert "Auto-corrected" in result["message"]
 
     def test_exact_match_no_correction(self):
         """Exact model name does not trigger auto-correction."""
-        codex_models = ["gpt-5.4-mini", "gpt-5.4", "gpt-5.3-codex"]
+        codex_models = ["gpt-5.5", "gpt-5.4-mini", "gpt-5.4"]
         with patch("hermes_cli.models.provider_model_ids", return_value=codex_models):
-            result = validate_requested_model("gpt-5.3-codex", "openai-codex")
+            result = validate_requested_model("gpt-5.4", "openai-codex")
         assert result["accepted"] is True
         assert result["recognized"] is True
         assert result.get("corrected_model") is None

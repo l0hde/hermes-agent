@@ -27,7 +27,9 @@ def test_get_codex_model_ids_prioritizes_default_and_cache(tmp_path, monkeypatch
 
     assert models[0] == "gpt-5.2-codex"
     assert "gpt-5.1-codex" in models
-    assert "gpt-5.3-codex" in models
+    # Legacy gpt-5.3-codex may still appear in old Codex caches, but the
+    # OpenAI Codex backend no longer serves it, so Hermes filters it out.
+    assert "gpt-5.3-codex" not in models
     # Codex CLI marks Spark unsupported in the public API, but the Codex
     # backend still accepts it via the OAuth-backed CLI/Hermes route.
     assert "gpt-5.3-codex-spark" in models
@@ -57,7 +59,21 @@ def test_get_codex_model_ids_falls_back_to_curated_defaults(tmp_path, monkeypatc
     assert "gpt-5.3-codex-spark" in models
 
 
-def test_get_codex_model_ids_adds_forward_compat_models_from_templates(monkeypatch):
+def test_get_codex_model_ids_adds_forward_compat_models_from_supported_templates(monkeypatch):
+    monkeypatch.setattr(
+        "hermes_cli.codex_models._fetch_models_from_api",
+        lambda access_token: ["gpt-5.4"],
+    )
+
+    models = get_codex_model_ids(access_token="codex-access-token")
+
+    assert models == ["gpt-5.4", "gpt-5.5"]
+
+
+def test_get_codex_model_ids_filters_unsupported_legacy_live_model(tmp_path, monkeypatch):
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
     monkeypatch.setattr(
         "hermes_cli.codex_models._fetch_models_from_api",
         lambda access_token: ["gpt-5.3-codex"],
@@ -65,16 +81,8 @@ def test_get_codex_model_ids_adds_forward_compat_models_from_templates(monkeypat
 
     models = get_codex_model_ids(access_token="codex-access-token")
 
-    # When live discovery only returns gpt-5.3-codex, forward-compat synthesis
-    # should surface gpt-5.5, gpt-5.4, gpt-5.4-mini, and gpt-5.3-codex-spark
-    # (each is templated off gpt-5.3-codex).
-    assert models == [
-        "gpt-5.3-codex",
-        "gpt-5.5",
-        "gpt-5.4-mini",
-        "gpt-5.4",
-        "gpt-5.3-codex-spark",
-    ]
+    assert "gpt-5.3-codex" not in models
+    assert models[: len(DEFAULT_CODEX_MODELS)] == DEFAULT_CODEX_MODELS
 
 
 def test_fetch_from_api_keeps_supported_in_api_false_models(monkeypatch):
@@ -281,10 +289,10 @@ class TestNormalizeModelForProvider:
         assert cli.model == "glm-5.1"
 
     def test_bare_codex_model_passes_through(self):
-        cli = _make_cli(model="gpt-5.3-codex")
+        cli = _make_cli(model="gpt-5.3-codex-spark")
         changed = cli._normalize_model_for_provider("openai-codex")
         assert changed is False
-        assert cli.model == "gpt-5.3-codex"
+        assert cli.model == "gpt-5.3-codex-spark"
 
     def test_bare_non_codex_model_passes_through(self):
         """gpt-5.4 (no 'codex' suffix) passes through — user chose it."""
@@ -357,15 +365,15 @@ class TestNormalizeModelForProvider:
         assert cli._model_is_default is True
         with patch(
             "hermes_cli.codex_models.get_codex_model_ids",
-            return_value=["gpt-5.3-codex", "gpt-5.4"],
+            return_value=["gpt-5.5", "gpt-5.4"],
         ):
             changed = cli._normalize_model_for_provider("openai-codex")
         assert changed is True
         # Uses first from available list
-        assert cli.model == "gpt-5.3-codex"
+        assert cli.model == "gpt-5.5"
 
     def test_default_fallback_when_api_fails(self):
-        """No model configured falls back to gpt-5.3-codex when API unreachable."""
+        """No model configured falls back to gpt-5.5 when API unreachable."""
         import cli as _cli_mod
         _clean_config = {
             "model": {
@@ -391,4 +399,4 @@ class TestNormalizeModelForProvider:
         ):
             changed = cli._normalize_model_for_provider("openai-codex")
         assert changed is True
-        assert cli.model == "gpt-5.3-codex"
+        assert cli.model == "gpt-5.5"

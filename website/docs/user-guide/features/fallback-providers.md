@@ -157,7 +157,7 @@ fallback_providers:
 ```yaml
 fallback_providers:
   - provider: openai-codex
-    model: gpt-5.3-codex
+    model: gpt-5.5
 ```
 
 ### Where Fallback Works

@@ -3540,6 +3540,21 @@ def validate_requested_model(
 
     # Providers with non-standard catalog validation — /v1/models probing is not the right path.
     if normalized in {"openai-codex", "xai-oauth"}:
+        if normalized == "openai-codex":
+            try:
+                from hermes_cli.codex_models import is_unsupported_codex_model
+            except Exception:
+                is_unsupported_codex_model = lambda _model: False  # type: ignore[assignment]
+            if is_unsupported_codex_model(requested_for_lookup):
+                return {
+                    "accepted": False,
+                    "persist": False,
+                    "recognized": True,
+                    "message": (
+                        f"Model `{requested}` is no longer supported by the OpenAI Codex backend. "
+                        "Use `gpt-5.5` (or another model shown by `/model`) instead."
+                    ),
+                }
         try:
             catalog_models = provider_model_ids(normalized)
         except Exception:

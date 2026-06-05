@@ -11,11 +11,31 @@ import os
 
 logger = logging.getLogger(__name__)
 
+_UNSUPPORTED_CODEX_MODELS: set[str] = {
+    # The OAuth-backed Codex backend no longer serves this legacy slug.  Do
+    # not surface it from stale caches or hardcoded fallbacks; selecting it
+    # produces backend errors.  Keep historical mentions in tests/docs only
+    # when they are explicitly exercising legacy handling.
+    "gpt-5.3-codex",
+}
+
+
+def _canonical_codex_model_id(model_id: str) -> str:
+    model = (model_id or "").strip().lower()
+    if "/" in model:
+        model = model.rsplit("/", 1)[-1]
+    return model
+
+
+def is_unsupported_codex_model(model_id: str) -> bool:
+    """Return True for Codex slugs Hermes must not offer or persist."""
+    return _canonical_codex_model_id(model_id) in _UNSUPPORTED_CODEX_MODELS
+
+
 DEFAULT_CODEX_MODELS: List[str] = [
     "gpt-5.5",
     "gpt-5.4-mini",
     "gpt-5.4",
-    "gpt-5.3-codex",
     # gpt-5.3-codex-spark is in research preview and is exposed *only* via
     # the Codex CLI / OAuth backend (chatgpt.com/backend-api/codex/models)
     # for ChatGPT Pro subscribers. It is NOT available in the public OpenAI
@@ -44,14 +64,9 @@ DEFAULT_CODEX_MODELS: List[str] = [
 ]
 
 _FORWARD_COMPAT_TEMPLATE_MODELS: List[tuple[str, tuple[str, ...]]] = [
-    ("gpt-5.5", ("gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex")),
-    ("gpt-5.4-mini", ("gpt-5.3-codex",)),
-    ("gpt-5.4", ("gpt-5.3-codex",)),
-    # Surface Spark whenever any compatible Codex template is present so
-    # accounts hitting the live endpoint with an older lineup still see
-    # Spark in the picker. Backend gates real availability by ChatGPT Pro
-    # entitlement; Hermes does not.
-    ("gpt-5.3-codex-spark", ("gpt-5.3-codex",)),
+    # Do not template off gpt-5.3-codex: the Codex backend no longer serves
+    # that legacy slug, so stale caches should not keep it alive indirectly.
+    ("gpt-5.5", ("gpt-5.4", "gpt-5.4-mini")),
 ]
 
 
@@ -65,6 +80,8 @@ def _add_forward_compat_models(model_ids: List[str]) -> List[str]:
     ordered: List[str] = []
     seen: set[str] = set()
     for model_id in model_ids:
+        if is_unsupported_codex_model(model_id):
+            continue
         if model_id not in seen:
             ordered.append(model_id)
             seen.add(model_id)
@@ -104,6 +121,8 @@ def _fetch_models_from_api(access_token: str) -> List[str]:
         if not isinstance(slug, str) or not slug.strip():
             continue
         slug = slug.strip()
+        if is_unsupported_codex_model(slug):
+            continue
         # Codex CLI's catalog uses ``supported_in_api`` for the public OpenAI
         # API, not for the OAuth-backed Codex backend that this provider uses.
         # Some valid Codex CLI models (for example gpt-5.3-codex-spark) are
@@ -133,7 +152,10 @@ def _read_default_model(codex_home: Path) -> Optional[str]:
         return None
     model = payload.get("model") if isinstance(payload, dict) else None
     if isinstance(model, str) and model.strip():
-        return model.strip()
+        model = model.strip()
+        if is_unsupported_codex_model(model):
+            return None
+        return model
     return None
 
 
@@ -156,6 +178,8 @@ def _read_cache_models(codex_home: Path) -> List[str]:
             if not isinstance(slug, str) or not slug.strip():
                 continue
             slug = slug.strip()
+            if is_unsupported_codex_model(slug):
+                continue
             # Do not filter on ``supported_in_api`` here.  It describes the
             # public OpenAI API, while Hermes openai-codex talks to the same
             # OAuth-backed Codex backend as Codex CLI.
@@ -188,7 +212,9 @@ def get_codex_model_ids(access_token: Optional[str] = None) -> List[str]:
     if access_token:
         api_models = _fetch_models_from_api(access_token)
         if api_models:
-            return _add_forward_compat_models(api_models)
+            api_models = _add_forward_compat_models(api_models)
+            if api_models:
+                return api_models
 
     # Fall back to local sources
     default_model = _read_default_model(codex_home)

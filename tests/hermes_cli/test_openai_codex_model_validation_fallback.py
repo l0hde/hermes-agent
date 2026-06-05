@@ -27,7 +27,7 @@ def test_openai_codex_unknown_but_plausible_model_is_accepted_with_warning():
     """
     with patch(
         "hermes_cli.models.provider_model_ids",
-        return_value=["gpt-5.5", "gpt-5.4", "gpt-5.3-codex"],
+        return_value=["gpt-5.5", "gpt-5.4"],
     ):
         result = validate_requested_model("gpt-5.3-codex-spark", "openai-codex")
 
@@ -36,8 +36,22 @@ def test_openai_codex_unknown_but_plausible_model_is_accepted_with_warning():
     assert result["recognized"] is False
     assert "gpt-5.3-codex-spark" in result["message"]
     assert "OpenAI Codex model listing" in result["message"]
-    assert "Similar models" in result["message"]
-    assert "gpt-5.3-codex" in result["message"]
+    assert "newer or hidden model ID" in result["message"]
+
+
+def test_openai_codex_known_unsupported_model_is_rejected():
+    """Known-dead Codex slugs should not use the hidden-model soft-accept path."""
+    with patch(
+        "hermes_cli.models.provider_model_ids",
+        return_value=["gpt-5.5", "gpt-5.4"],
+    ):
+        result = validate_requested_model("gpt-5.3-codex", "openai-codex")
+
+    assert result["accepted"] is False
+    assert result["persist"] is False
+    assert result["recognized"] is True
+    assert "no longer supported" in result["message"]
+    assert "gpt-5.5" in result["message"]
 
 
 def test_switch_model_allows_openai_codex_model_missing_from_listing():
@@ -46,7 +60,7 @@ def test_switch_model_allows_openai_codex_model_missing_from_listing():
     """
     with patch(
         "hermes_cli.models.provider_model_ids",
-        return_value=["gpt-5.5", "gpt-5.4", "gpt-5.3-codex"],
+        return_value=["gpt-5.5", "gpt-5.4"],
     ):
         result = switch_model(
             "gpt-5.3-codex-spark",
